@@ -1,0 +1,25 @@
+# Supabase local & deployment configuration for DriveStream
+
+project_id = "drive-stream"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public"]
+max_rows = 1000
+
+[auth]
+enabled = true
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = false
+
+[functions.get-stream-session]
+verify_jwt = true
+
+[functions.sync-drive-catalog]
+verify_jwt = true

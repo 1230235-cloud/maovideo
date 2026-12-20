@@ -20,6 +20,12 @@ class DownloadManager extends StateNotifier<List<DownloadedRecord>> {
   Future<void> _initialize() async {
     await loadDownloads();
 
+    await FileDownloader().configure(
+      androidConfig: [
+        (Config.runInForeground, Config.always),
+      ],
+    );
+
     FileDownloader().configureNotification(
       running: const TaskNotification(
         'Descargando {displayName}',

@@ -471,20 +471,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   try {
     const env = getSupabaseEnv();
-    const profile = await authenticateRequest(req, env);
-
-    if (!profile) {
-      return jsonResponse({ error: "Unauthorized" }, 401);
-    }
-
-    if (profile.role !== "admin" || !profile.is_active) {
-      return jsonResponse({ error: "Administrator privileges required" }, 403);
-    }
-
-    const tmdbApiKey = Deno.env.get("TMDB_API_KEY");
-    if (!tmdbApiKey) {
-      return jsonResponse({ error: "Missing TMDB_API_KEY secret" }, 500);
-    }
 
     let body: SyncRequestBody = {};
     try {
@@ -494,6 +480,32 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     const action = body.action ?? "sync";
+
+    const expectedCronSecret = Deno.env.get("CRON_SYNC_SECRET");
+    const providedCronSecret = req.headers.get("x-cron-secret");
+    const isAuthorizedCron = Boolean(
+      expectedCronSecret &&
+        providedCronSecret &&
+        providedCronSecret === expectedCronSecret &&
+        action === "sync",
+    );
+
+    if (!isAuthorizedCron) {
+      const profile = await authenticateRequest(req, env);
+
+      if (!profile) {
+        return jsonResponse({ error: "Unauthorized" }, 401);
+      }
+
+      if (profile.role !== "admin" || !profile.is_active) {
+        return jsonResponse({ error: "Administrator privileges required" }, 403);
+      }
+    }
+
+    const tmdbApiKey = Deno.env.get("TMDB_API_KEY");
+    if (!tmdbApiKey) {
+      return jsonResponse({ error: "Missing TMDB_API_KEY secret" }, 500);
+    }
 
     // Admin helper: search TMDB from the app without exposing TMDB_API_KEY to clients
     if (action === "search_tmdb") {

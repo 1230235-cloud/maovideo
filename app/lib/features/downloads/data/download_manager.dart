@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dio/dio.dart';
+import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -11,12 +11,102 @@ import '../../catalog/data/catalog_repository.dart';
 
 class DownloadManager extends StateNotifier<List<DownloadedRecord>> {
   DownloadManager(this._catalogRepo) : super(const []) {
-    loadDownloads();
+    _initialize();
   }
 
   final CatalogRepository? _catalogRepo;
-  final Dio _dio = Dio();
-  final Map<String, CancelToken> _activeTokens = {};
+  StreamSubscription<TaskUpdate>? _updatesSub;
+
+  Future<void> _initialize() async {
+    await loadDownloads();
+
+    FileDownloader().configureNotification(
+      running: const TaskNotification(
+        'Descargando {displayName}',
+        '{progress} · En segundo plano',
+      ),
+      complete: const TaskNotification(
+        'Descarga completada',
+        '{displayName} está listo para ver sin conexión',
+      ),
+      error: const TaskNotification(
+        'Error en la descarga',
+        'No se pudo completar {displayName}',
+      ),
+      paused: const TaskNotification(
+        'Descarga pausada',
+        '{displayName}',
+      ),
+      progressBar: true,
+    );
+
+    _updatesSub = FileDownloader().updates.listen(_handleTaskUpdate);
+    await FileDownloader().start();
+  }
+
+  Future<void> _handleTaskUpdate(TaskUpdate update) async {
+    final recordId = update.task.taskId;
+    final existing = await LocalDatabase.instance.getDownloadById(recordId);
+    if (existing == null) return;
+
+    if (update is TaskProgressUpdate) {
+      final totalBytes = update.expectedFileSize > 0
+          ? update.expectedFileSize
+          : existing.totalBytes;
+      final downloadedBytes = totalBytes > 0 && update.progress >= 0
+          ? (totalBytes * update.progress).round()
+          : existing.downloadedBytes;
+
+      final updated = existing.copyWith(
+        totalBytes: totalBytes,
+        downloadedBytes: downloadedBytes,
+        status: 'downloading',
+      );
+      state = [
+        for (final item in state)
+          if (item.id == recordId) updated else item,
+      ];
+      return;
+    }
+
+    if (update is TaskStatusUpdate) {
+      String nextStatus = existing.status;
+      var downloadedBytes = existing.downloadedBytes;
+      var totalBytes = existing.totalBytes;
+
+      switch (update.status) {
+        case TaskStatus.enqueued:
+          nextStatus = 'queued';
+        case TaskStatus.running:
+          nextStatus = 'downloading';
+        case TaskStatus.paused:
+          nextStatus = 'paused';
+        case TaskStatus.complete:
+          nextStatus = 'completed';
+          final file = File(existing.localPath);
+          if (await file.exists()) {
+            final actualSize = await file.length();
+            downloadedBytes = actualSize;
+            if (totalBytes <= 0) totalBytes = actualSize;
+          }
+        case TaskStatus.canceled:
+          nextStatus = 'paused';
+        case TaskStatus.failed:
+        case TaskStatus.notFound:
+          nextStatus = 'failed';
+        case TaskStatus.waitingToRetry:
+          nextStatus = 'queued';
+      }
+
+      final updated = existing.copyWith(
+        totalBytes: totalBytes,
+        downloadedBytes: downloadedBytes,
+        status: nextStatus,
+      );
+      await LocalDatabase.instance.upsertDownload(updated);
+      await loadDownloads();
+    }
+  }
 
   Future<void> loadDownloads() async {
     final records = await LocalDatabase.instance.getAllDownloads();
@@ -30,15 +120,6 @@ class DownloadManager extends StateNotifier<List<DownloadedRecord>> {
     return null;
   }
 
-  Future<Directory> _downloadsDir() async {
-    final supportDir = await getApplicationSupportDirectory();
-    final dir = Directory(p.join(supportDir.path, 'offline_media'));
-    if (!await dir.exists()) {
-      await dir.create(recursive: true);
-    }
-    return dir;
-  }
-
   Future<void> startOrResumeDownload({
     required String mediaItemId,
     String? episodeId,
@@ -50,22 +131,42 @@ class DownloadManager extends StateNotifier<List<DownloadedRecord>> {
     if (repo == null) return;
 
     final recordId = episodeId ?? mediaItemId;
-    if (_activeTokens.containsKey(recordId)) return;
 
-    final dir = await _downloadsDir();
-    final existing = await LocalDatabase.instance.getDownloadById(recordId);
-    final localPath = existing?.localPath ?? p.join(dir.path, '$recordId.video');
-    final file = File(localPath);
-    var downloadedBytes = await file.exists() ? await file.length() : 0;
+    if (Platform.isAndroid) {
+      final status = await FileDownloader().permissions.status(
+            PermissionType.notifications,
+          );
+      if (status != PermissionStatus.granted) {
+        await FileDownloader().permissions.request(
+          PermissionType.notifications,
+        );
+      }
+    }
+
+    // Try resuming an already-paused native background task first
+    final existingTask = await FileDownloader().taskForId(recordId);
+    if (existingTask is DownloadTask) {
+      final canResume = await FileDownloader().taskCanResume(existingTask);
+      if (canResume) {
+        await FileDownloader().resume(existingTask);
+        return;
+      }
+    }
 
     final session = await repo.createStreamSession(
       mediaItemId: episodeId == null ? mediaItemId : null,
       episodeId: episodeId,
     );
 
+    final supportDir = await getApplicationSupportDirectory();
+    const subDirectory = 'offline_media';
+    final fileName = '$recordId.video';
+    final localPath = p.join(supportDir.path, subDirectory, fileName);
+
+    final existing = await LocalDatabase.instance.getDownloadById(recordId);
     final totalBytes = session.fileSizeBytes ?? existing?.totalBytes ?? 0;
 
-    var record = DownloadedRecord(
+    final record = DownloadedRecord(
       id: recordId,
       mediaItemId: mediaItemId,
       episodeId: episodeId,
@@ -74,108 +175,44 @@ class DownloadManager extends StateNotifier<List<DownloadedRecord>> {
       posterUrl: posterUrl,
       localPath: localPath,
       totalBytes: totalBytes,
-      downloadedBytes: downloadedBytes,
-      status: 'downloading',
+      downloadedBytes: existing?.downloadedBytes ?? 0,
+      status: 'queued',
       createdAt: existing?.createdAt ?? DateTime.now().toUtc().toIso8601String(),
     );
 
     await LocalDatabase.instance.upsertDownload(record);
     await loadDownloads();
 
-    final cancelToken = CancelToken();
-    _activeTokens[recordId] = cancelToken;
+    final displayName = subtitle.isNotEmpty ? '$title · $subtitle' : title;
+    final task = DownloadTask(
+      taskId: recordId,
+      url: session.streamUrl,
+      headers: {'Authorization': 'Bearer ${session.accessToken}'},
+      filename: fileName,
+      directory: subDirectory,
+      baseDirectory: BaseDirectory.applicationSupport,
+      displayName: displayName,
+      updates: Updates.statusAndProgress,
+      allowPause: true,
+      retries: 3,
+      requiresWiFi: false,
+    );
 
-    try {
-      final response = await _dio.get<ResponseBody>(
-        session.streamUrl,
-        cancelToken: cancelToken,
-        options: Options(
-          responseType: ResponseType.stream,
-          headers: {
-            'Authorization': 'Bearer ${session.accessToken}',
-            if (downloadedBytes > 0) 'Range': 'bytes=$downloadedBytes-',
-          },
-          validateStatus: (status) =>
-              status != null && (status == 200 || status == 206),
-        ),
-      );
-
-      final isPartial = response.statusCode == 206;
-      if (!isPartial && downloadedBytes > 0) {
-        downloadedBytes = 0;
-      }
-
-      final contentLengthHeader =
-          response.headers.value(Headers.contentLengthHeader);
-      final parsedLength =
-          contentLengthHeader != null ? int.tryParse(contentLengthHeader) : null;
-      final resolvedTotal = parsedLength != null
-          ? (isPartial ? downloadedBytes + parsedLength : parsedLength)
-          : totalBytes;
-
-      final sink = file.openWrite(
-        mode: isPartial ? FileMode.append : FileMode.write,
-      );
-
-      var lastUiEmit = DateTime.now();
-      try {
-        await for (final chunk in response.data!.stream) {
-          sink.add(chunk);
-          downloadedBytes += chunk.length;
-
-          final now = DateTime.now();
-          if (now.difference(lastUiEmit).inMilliseconds >= 350) {
-            lastUiEmit = now;
-            record = record.copyWith(
-              totalBytes: resolvedTotal,
-              downloadedBytes: downloadedBytes,
-              status: 'downloading',
-            );
-            state = [
-              for (final item in state)
-                if (item.id == recordId) record else item,
-            ];
-          }
-        }
-        await sink.flush();
-      } finally {
-        await sink.close();
-      }
-
-      record = record.copyWith(
-        totalBytes: resolvedTotal > 0 ? resolvedTotal : downloadedBytes,
-        downloadedBytes: downloadedBytes,
-        status: 'completed',
-      );
-      await LocalDatabase.instance.upsertDownload(record);
-      await loadDownloads();
-    } on DioException catch (e) {
-      final isCancelled = CancelToken.isCancel(e);
-      record = record.copyWith(
-        downloadedBytes: await file.exists() ? await file.length() : 0,
-        status: isCancelled ? 'paused' : 'failed',
-      );
-      await LocalDatabase.instance.upsertDownload(record);
-      await loadDownloads();
-    } catch (_) {
-      record = record.copyWith(
-        downloadedBytes: await file.exists() ? await file.length() : 0,
-        status: 'failed',
-      );
-      await LocalDatabase.instance.upsertDownload(record);
-      await loadDownloads();
-    } finally {
-      _activeTokens.remove(recordId);
-    }
+    await FileDownloader().enqueue(task);
   }
 
   Future<void> pauseDownload(String recordId) async {
-    final token = _activeTokens.remove(recordId);
-    token?.cancel('Paused by user');
+    final task = await FileDownloader().taskForId(recordId);
+    if (task is DownloadTask) {
+      final paused = await FileDownloader().pause(task);
+      if (!paused) {
+        await FileDownloader().cancelTaskWithId(recordId);
+      }
+    }
   }
 
   Future<void> deleteDownload(String recordId) async {
-    await pauseDownload(recordId);
+    await FileDownloader().cancelTaskWithId(recordId);
     final existing = await LocalDatabase.instance.getDownloadById(recordId);
     if (existing != null) {
       final file = File(existing.localPath);
@@ -185,6 +222,12 @@ class DownloadManager extends StateNotifier<List<DownloadedRecord>> {
     }
     await LocalDatabase.instance.deleteDownload(recordId);
     await loadDownloads();
+  }
+
+  @override
+  void dispose() {
+    _updatesSub?.cancel();
+    super.dispose();
   }
 }
 

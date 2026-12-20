@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../updates/data/update_service.dart';
+import '../../updates/presentation/update_dialog.dart';
 import '../data/auth_repository.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -16,6 +18,49 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   final _nameController = TextEditingController();
   bool _initialized = false;
   bool _saving = false;
+  bool _checkingUpdates = false;
+  String? _appVersion;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVersion();
+  }
+
+  Future<void> _loadVersion() async {
+    final version = await ref.read(updateServiceProvider).getCurrentVersion();
+    if (mounted) setState(() => _appVersion = version);
+  }
+
+  Future<void> _checkUpdatesManually() async {
+    setState(() => _checkingUpdates = true);
+    try {
+      final service = ref.read(updateServiceProvider);
+      final update = await service.checkForUpdates();
+      if (!mounted) return;
+      if (update != null) {
+        await showUpdateAvailableDialog(
+          context,
+          updateInfo: update,
+          updateService: service,
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Ya tienes la última versión instalada.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo verificar actualizaciones: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _checkingUpdates = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -145,6 +190,25 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                   ],
                   const Divider(height: 40),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.system_update_outlined),
+                    title: const Text('Buscar actualizaciones'),
+                    subtitle: Text(
+                      _appVersion != null
+                          ? 'Versión actual: v$_appVersion (GitHub Releases)'
+                          : 'Comprobar nuevas versiones en GitHub',
+                    ),
+                    trailing: _checkingUpdates
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.chevron_right),
+                    onTap: _checkingUpdates ? null : _checkUpdatesManually,
+                  ),
+                  const Divider(height: 32),
                   OutlinedButton.icon(
                     onPressed: () async {
                       await ref.read(authRepositoryProvider)?.signOut();

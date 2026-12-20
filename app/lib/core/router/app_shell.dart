@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/catalog/data/catalog_repository.dart';
+import '../../features/updates/data/update_service.dart';
+import '../../features/updates/presentation/update_dialog.dart';
 
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key, required this.navigationShell});
@@ -18,6 +20,7 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell> {
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+  bool _checkedUpdates = false;
 
   @override
   void initState() {
@@ -28,6 +31,25 @@ class _AppShellState extends ConsumerState<AppShell> {
         ref.read(catalogRepositoryProvider)?.syncPendingOfflineProgress();
       }
     });
+    _checkUpdatesSilently();
+  }
+
+  Future<void> _checkUpdatesSilently() async {
+    if (_checkedUpdates) return;
+    _checkedUpdates = true;
+    try {
+      final service = ref.read(updateServiceProvider);
+      final update = await service.checkForUpdates();
+      if (update != null && mounted) {
+        await showUpdateAvailableDialog(
+          context,
+          updateInfo: update,
+          updateService: service,
+        );
+      }
+    } catch (_) {
+      // Ignore network/rate-limit errors during silent startup check
+    }
   }
 
   @override

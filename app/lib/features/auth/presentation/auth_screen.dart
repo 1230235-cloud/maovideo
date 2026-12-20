@@ -82,14 +82,20 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Icon(
-                        Icons.movie_filter_rounded,
-                        size: 48,
-                        color: AppTheme.accent,
+                      Center(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: Image.asset(
+                            'assets/images/logo.png',
+                            width: 88,
+                            height: 88,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'DriveStream',
+                        'Maovideo',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 26,

@@ -28,7 +28,7 @@ class DriveStreamApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (!AppConfig.isConfigured) {
       return MaterialApp(
-        title: 'DriveStream',
+        title: 'Maovideo',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.darkTheme,
         home: const _MissingConfigScreen(),
@@ -38,7 +38,7 @@ class DriveStreamApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
-      title: 'DriveStream',
+      title: 'Maovideo',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
       routerConfig: router,

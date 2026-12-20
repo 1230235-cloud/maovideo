@@ -311,3 +311,22 @@ create policy "Active users can manage their own watchlist"
   on public.watchlist for all
   using (auth.uid() = user_id and public.is_active_user())
   with check (auth.uid() = user_id and public.is_active_user());
+
+-- ============================================================================
+-- 5. TABLE & FUNCTION GRANTS FOR AUTHENTICATED ROLE (RLS enforces row access)
+-- ============================================================================
+
+grant usage on schema public to authenticated, service_role;
+grant execute on function public.is_active_user() to authenticated, service_role;
+grant execute on function public.is_admin() to authenticated, service_role;
+
+grant select, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.media_items to authenticated;
+grant select, insert, update, delete on public.seasons to authenticated;
+grant select, insert, update, delete on public.episodes to authenticated;
+grant select, insert, update, delete on public.external_subtitles to authenticated;
+grant select, insert, update, delete on public.watch_progress to authenticated;
+grant select, insert, update, delete on public.watchlist to authenticated;
+
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;

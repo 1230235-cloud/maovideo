@@ -116,7 +116,7 @@ class PosterCard extends StatelessWidget {
               )
             else if (item.releaseYear != null)
               Text(
-                '${item.releaseYear} · ${item.isSeries ? 'Serie' : 'Película'}',
+                '${item.releaseYear} · ${item.typeLabel}',
                 style: const TextStyle(
                   color: AppTheme.textSecondary,
                   fontSize: 11,

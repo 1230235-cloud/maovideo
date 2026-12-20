@@ -52,13 +52,14 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       final summary = (data['summary'] as Map<String, dynamic>?) ?? {};
       final movies = summary['moviesSynced'] ?? 0;
       final series = summary['seriesSynced'] ?? 0;
+      final animes = summary['animesSynced'] ?? 0;
       final episodes = summary['episodesSynced'] ?? 0;
 
       ref.invalidate(catalogListProvider);
       if (mounted) {
         setState(() {
           _syncResult =
-              'Sincronización completada: $movies películas, $series series y $episodes episodios procesados.';
+              'Sincronización completada: $movies películas, $series series, $animes animes y $episodes episodios procesados.';
         });
       }
     } catch (e) {
@@ -191,7 +192,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Escanea las carpetas /Peliculas y /Series de tu Google Drive y actualiza carátulas, sinopsis y episodios automáticamente.',
+                    'Escanea las carpetas /Peliculas, /Series y /Animes de tu Google Drive y actualiza carátulas, sinopsis y episodios automáticamente.',
                     style: TextStyle(color: AppTheme.textSecondary),
                   ),
                   const SizedBox(height: 14),
@@ -273,7 +274,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     ListTile(
                       title: Text(item.title),
                       subtitle: Text(
-                        '${item.isSeries ? 'Serie' : 'Película'} · TMDB ID: ${item.tmdbId ?? 'Sin asignar'}',
+                        '${item.typeLabel} · TMDB ID: ${item.tmdbId ?? 'Sin asignar'}',
                       ),
                       trailing: TextButton(
                         onPressed: () => _openTmdbRemapDialog(item),

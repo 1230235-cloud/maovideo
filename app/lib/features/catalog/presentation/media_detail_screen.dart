@@ -50,7 +50,7 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
         return;
       }
 
-      final seasons = item.isSeries
+      final seasons = item.hasEpisodes
           ? await repo.fetchSeasonsWithEpisodes(item.id)
           : const <Season>[];
       final progress = await repo.fetchProgressForMedia(item.id);
@@ -276,7 +276,7 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                       ),
                   ],
                 ),
-                if (item.isSeries && _seasons.isNotEmpty) ...[
+                if (item.hasEpisodes && _seasons.isNotEmpty) ...[
                   const SizedBox(height: 28),
                   Row(
                     children: [

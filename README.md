@@ -1,86 +1,106 @@
 # DriveStream
 
-Cross-platform native streaming app (Android, Windows, and Linux) backed by **Google Drive** (read-only media storage) and **Supabase** (Auth, PostgreSQL + RLS, and Edge Functions).
+Aplicación nativa multiplataforma de streaming de películas y series (**Android**, **Windows** y **Linux**) respaldada por **Google Drive** (almacenamiento multimedia de solo lectura) y **Supabase** (autenticación, base de datos PostgreSQL con RLS y Edge Functions).
 
-## Architecture Overview
+## Resumen de la arquitectura
 
-- **Google Drive API v3**: Stores all movie, series, and external subtitle files. Accessed via a Google Cloud Service Account with strictly read-only (`Viewer`) permissions on a single shared media folder.
-- **Supabase**: Handles open user registration, user profiles/roles, catalog metadata (enriched via TMDB), watch progress, watchlists, and two Edge Functions:
-  - `get-stream-session`: Issues short-lived (1h) read-only Google Drive access tokens to active authenticated users so video streams directly from Google Drive to the native player.
-  - `sync-drive-catalog`: Admin-only scanner that indexes `/Peliculas` and `/Series` from Google Drive and fetches Spanish metadata from TMDB.
-- **Flutter Client (`app/`, Phase 3+)**: Native Android (`.apk`), Windows (`.exe`), and Linux app powered by `media_kit` (`libmpv`) for Direct Play and Netflix-style offline downloads.
+- **Google Drive API v3**: almacena todos los archivos de video y subtítulos externos. Se accede mediante una Service Account de Google Cloud con permisos estrictos de **solo lectura (Lector)** sobre una única carpeta compartida.
+- **Supabase**: gestiona el registro libre de usuarios, perfiles/roles, metadatos del catálogo (enriquecidos con TMDB), progreso de visualización ("Seguir viendo"), "Mi Lista" y dos Edge Functions:
+  - `get-stream-session`: entrega tokens efímeros (1 hora, solo lectura) a usuarios activos para reproducir y descargar directamente desde los servidores de Google Drive.
+  - `sync-drive-catalog`: escáner exclusivo para administradores que recorre `/Peliculas` y `/Series` en Google Drive y descarga carátulas, sinopsis y episodios en español desde TMDB.
+- **Cliente Flutter (`app/`)**: aplicación nativa para Android (`.apk`), Windows (`.exe`) y Linux con reproductor `media_kit` (`libmpv`) para reproducción directa (MKV/MP4, múltiples audios y subtítulos) y descargas internas sin conexión.
 
-## Phase 1 & 2 Setup (Cloud Backend)
+---
 
-### 1. Google Cloud & Google Drive
-1. Create a free project in [Google Cloud Console](https://console.cloud.google.com/).
-2. Enable **Google Drive API**.
-3. Create a **Service Account** under *IAM & Admin -> Service Accounts*, and generate a **JSON key**.
-4. In your Google Drive, create a root folder (e.g., `Mi_Catalogo_Streaming`) with two subfolders:
+## Paso 1: Configurar Google Cloud y Google Drive
+
+1. Ingresa a [Google Cloud Console](https://console.cloud.google.com/) e inicia sesión con tu cuenta de Google.
+2. Crea un proyecto nuevo gratuito (por ejemplo, `drivestream`).
+3. En el menú lateral ve a **APIs y servicios -> Biblioteca**, busca **Google Drive API** y haz clic en **Habilitar**.
+4. Ve a **IAM y administración -> Cuentas de servicio (Service Accounts)** y haz clic en **Crear cuenta de servicio**:
+   - Nombre: `drivestream-reader` (no hace falta asignar roles de proyecto en los pasos opcionales).
+   - Haz clic en **Listo**.
+5. Abre la cuenta de servicio recién creada, entra a la pestaña **Claves (Keys)** -> **Agregar clave -> Crear clave nueva -> JSON**. Se descargará un archivo `.json` a tu equipo (guárdalo en un lugar seguro y nunca lo subas a Git).
+6. Copia el correo de la Service Account (`client_email` dentro del JSON, termina en `@...iam.gserviceaccount.com`).
+7. En tu **Google Drive**, crea una carpeta raíz (por ejemplo, `Mi_Catalogo_Streaming`) y dentro crea dos subcarpetas:
    - `Peliculas`
    - `Series`
-5. Share `Mi_Catalogo_Streaming` with the Service Account email (`...@...iam.gserviceaccount.com`) as **Viewer (Lector)**.
-6. Copy the root folder ID from its URL (`https://drive.google.com/drive/folders/<ROOT_FOLDER_ID>`).
+8. Haz clic derecho sobre `Mi_Catalogo_Streaming` -> **Compartir**, pega el correo de la Service Account y asígnale el rol **Lector** (sin necesidad de notificar).
+9. Abre la carpeta `Mi_Catalogo_Streaming` en el navegador y copia el **ID de la carpeta** desde la URL:
+   - Ejemplo: en `https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz`, el ID es `1AbCdEfGhIjKlMnOpQrStUvWxYz`.
 
-### 2. TMDB API Key
-1. Create a free account at [themoviedb.org](https://www.themoviedb.org/) and request an API Key (v3).
+---
 
-### 3. Supabase Database & Edge Functions
-1. Create a free project at [supabase.com](https://supabase.com/).
-2. Run [`supabase/migrations/20261213000000_initial_schema.sql`](supabase/migrations/20261213000000_initial_schema.sql) in the Supabase SQL Editor (or via `supabase db push`).
-3. Configure Edge Function secrets in Supabase (`Project Settings -> Edge Functions -> Secrets` or via Supabase CLI):
+## Paso 2: Obtener una API Key gratuita de TMDB
+
+1. Crea una cuenta gratuita en [themoviedb.org](https://www.themoviedb.org/).
+2. Ve a **Configuración -> API** y solicita una clave de desarrollador (uso personal).
+3. Copia la **Clave de API (v3 auth)**.
+
+---
+
+## Paso 3: Configurar Supabase (Base de datos y Edge Functions)
+
+1. Crea una cuenta y un proyecto gratuito en [supabase.com](https://supabase.com/).
+2. Una vez creado el proyecto, abre **SQL Editor** en el panel izquierdo, pega el contenido completo de [`supabase/migrations/20261213000000_initial_schema.sql`](supabase/migrations/20261213000000_initial_schema.sql) y haz clic en **Run**.
+3. En **Project Settings -> API**, copia:
+   - **Project URL** (`SUPABASE_URL`)
+   - **Publishable / anon key** (`SUPABASE_ANON_KEY`)
+4. Configura los secretos de las Edge Functions en **Project Settings -> Edge Functions -> Secrets** (o mediante Supabase CLI):
+   - `GOOGLE_SERVICE_ACCOUNT_JSON`: el contenido completo en una sola línea del archivo `.json` descargado en el Paso 1.
+   - `GOOGLE_DRIVE_ROOT_FOLDER_ID`: el ID de la carpeta `Mi_Catalogo_Streaming`.
+   - `TMDB_API_KEY`: la clave de API v3 de TMDB.
+5. Despliega las dos Edge Functions desde la carpeta raíz del proyecto con Supabase CLI:
    ```bash
-   supabase secrets set \
-     GOOGLE_SERVICE_ACCOUNT_JSON='{"type":"service_account",...}' \
-     GOOGLE_DRIVE_ROOT_FOLDER_ID='your-root-folder-id' \
-     TMDB_API_KEY='your-tmdb-api-key'
+   npx supabase login
+   npx supabase link --project-ref TU_PROJECT_REF
+   npx supabase functions deploy get-stream-session
+   npx supabase functions deploy sync-drive-catalog
    ```
-4. Deploy the Edge Functions:
-   ```bash
-   supabase functions deploy get-stream-session
-   supabase functions deploy sync-drive-catalog
-   ```
-5. After registering your own user account in the app (or via Supabase Auth), promote yourself to administrator in the SQL Editor:
+6. Registra tu usuario desde la aplicación (o desde **Authentication -> Users** en Supabase) y luego conviértelo en Administrador ejecutando esto en el **SQL Editor**:
    ```sql
    update public.profiles
    set role = 'admin'
-   where email = 'your-email@example.com';
+   where email = 'tu-correo@ejemplo.com';
    ```
 
-## Local Verification (Backend)
+---
+
+## Paso 4: Ejecutar y compilar la aplicación Flutter (`app/`)
+
+Pasa tu `SUPABASE_URL` y `SUPABASE_ANON_KEY` mediante `--dart-define`:
+
+### Escritorio en Linux
+```bash
+cd app
+flutter run -d linux \
+  --dart-define=SUPABASE_URL=https://TU-PROYECTO.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=TU_SUPABASE_ANON_KEY
+```
+
+### Android (`.apk` instalable)
+```bash
+cd app
+flutter build apk --release \
+  --dart-define=SUPABASE_URL=https://TU-PROYECTO.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=TU_SUPABASE_ANON_KEY
+```
+Archivo generado: `app/build/app/outputs/flutter-apk/app-release.apk`
+
+### Windows (`.exe` — ejecutar en una PC con Windows y Visual Studio C++ Desktop)
+```bash
+cd app
+flutter build windows --release \
+  --dart-define=SUPABASE_URL=https://TU-PROYECTO.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=TU_SUPABASE_ANON_KEY
+```
+Carpeta generada: `app/build/windows/x64/runner/Release/`
+
+---
+
+## Verificación local del backend
 
 ```bash
 deno test supabase/functions/_shared/filename_parser_test.ts
 deno check supabase/functions/get-stream-session/index.ts supabase/functions/sync-drive-catalog/index.ts
 ```
-
-## Running & Building the Flutter App (`app/`)
-
-Pass your public Supabase URL and publishable/anon key via `--dart-define`:
-
-### Linux Desktop
-```bash
-cd app
-flutter run -d linux \
-  --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
-  --dart-define=SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
-```
-
-### Android Release APK (`.apk`)
-```bash
-cd app
-flutter build apk --release \
-  --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
-  --dart-define=SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
-```
-Output: `app/build/app/outputs/flutter-apk/app-release.apk`
-
-### Windows Desktop (`.exe` — run on a Windows machine with Visual Studio C++ Desktop workload)
-```bash
-cd app
-flutter build windows --release \
-  --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
-  --dart-define=SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
-```
-Output: `app/build/windows/x64/runner/Release/`
-

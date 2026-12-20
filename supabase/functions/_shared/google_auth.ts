@@ -34,11 +34,17 @@ function base64UrlEncode(input: Uint8Array | string): string {
 }
 
 function pemToArrayBuffer(pem: string): ArrayBuffer {
-  const cleaned = pem
-    .replace(/-----BEGIN PRIVATE KEY-----/g, "")
-    .replace(/-----END PRIVATE KEY-----/g, "")
+  let cleaned = pem
+    .replace(/-----BEGIN [^-]+-----/g, "")
+    .replace(/-----END [^-]+-----/g, "")
+    .replace(/\\r/g, "")
     .replace(/\\n/g, "")
-    .replace(/\s+/g, "");
+    .replace(/[^A-Za-z0-9+/=]/g, "");
+
+  const remainder = cleaned.length % 4;
+  if (remainder > 0) {
+    cleaned = cleaned.padEnd(cleaned.length + (4 - remainder), "=");
+  }
 
   const binary = atob(cleaned);
   const bytes = new Uint8Array(binary.length);

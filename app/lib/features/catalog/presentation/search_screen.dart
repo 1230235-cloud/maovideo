@@ -84,6 +84,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       selected: _typeFilter == 'series',
                       onSelected: (_) => setState(() => _typeFilter = 'series'),
                     ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: const Text('Animes'),
+                      selected: _typeFilter == 'anime',
+                      onSelected: (_) => setState(() => _typeFilter = 'anime'),
+                    ),
                     if (allGenres.isNotEmpty) ...[
                       const VerticalDivider(width: 24),
                       for (final genre in allGenres) ...[

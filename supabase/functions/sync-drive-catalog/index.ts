@@ -69,7 +69,7 @@ interface SyncRequestBody {
   action?: "sync" | "remap_tmdb" | "search_tmdb";
   mediaItemId?: string;
   tmdbId?: number;
-  type?: "movie" | "series";
+  type?: "movie" | "series" | "anime";
   query?: string;
 }
 
@@ -301,6 +301,7 @@ async function syncSeriesFolder(
   accessToken: string,
   tmdbApiKey: string,
   seriesFolder: DriveFile,
+  mediaType: "series" | "anime" = "series",
 ): Promise<{ title: string; episodesSynced: number }> {
   const existing = await postgrestRequest<
     Array<{ id: string; tmdb_id: number | null; metadata_locked: boolean; title: string }>
@@ -331,7 +332,7 @@ async function syncSeriesFolder(
         method: "POST",
         prefer: "resolution=merge-duplicates,return=representation",
         body: {
-          type: "series",
+          type: mediaType,
           tmdb_id: tmdbId,
           title: seriesTitle,
           original_title: tmdb?.original_name ?? null,
@@ -622,10 +623,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
         f.mimeType === DRIVE_FOLDER_MIME &&
         ["series", "tv", "shows"].includes(f.name.trim().toLowerCase()),
     );
+    const animeFolder = rootChildren.find(
+      (f) =>
+        f.mimeType === DRIVE_FOLDER_MIME &&
+        ["animes", "anime"].includes(f.name.trim().toLowerCase()),
+    );
 
     const summary = {
       moviesSynced: 0,
       seriesSynced: 0,
+      animesSynced: 0,
       episodesSynced: 0,
       errors: [] as string[],
     };
@@ -662,12 +669,29 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       for (const show of showFolders) {
         try {
-          const res = await syncSeriesFolder(env, accessToken, tmdbApiKey, show);
+          const res = await syncSeriesFolder(env, accessToken, tmdbApiKey, show, "series");
           summary.seriesSynced++;
           summary.episodesSynced += res.episodesSynced;
         } catch (err) {
           summary.errors.push(
             `Series "${show.name}": ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+    }
+
+    if (animeFolder) {
+      const animeFolders = (await listDriveChildren(accessToken, animeFolder.id))
+        .filter((f) => f.mimeType === DRIVE_FOLDER_MIME);
+
+      for (const anime of animeFolders) {
+        try {
+          const res = await syncSeriesFolder(env, accessToken, tmdbApiKey, anime, "anime");
+          summary.animesSynced++;
+          summary.episodesSynced += res.episodesSynced;
+        } catch (err) {
+          summary.errors.push(
+            `Anime "${anime.name}": ${err instanceof Error ? err.message : String(err)}`,
           );
         }
       }

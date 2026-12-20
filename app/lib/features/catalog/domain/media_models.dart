@@ -33,6 +33,14 @@ class MediaItem {
 
   bool get isMovie => type == 'movie';
   bool get isSeries => type == 'series';
+  bool get isAnime => type == 'anime';
+  bool get hasEpisodes => isSeries || isAnime;
+
+  String get typeLabel {
+    if (isAnime) return 'Anime';
+    if (isSeries) return 'Serie';
+    return 'Película';
+  }
 
   factory MediaItem.fromJson(Map<String, dynamic> json) {
     final rawGenres = json['genres'];

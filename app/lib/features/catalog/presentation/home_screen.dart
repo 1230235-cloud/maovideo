@@ -62,6 +62,7 @@ class HomeScreen extends ConsumerWidget {
             final featured = items.first;
             final movies = items.where((i) => i.isMovie).toList();
             final series = items.where((i) => i.isSeries).toList();
+            final animes = items.where((i) => i.isAnime).toList();
 
             final genreBuckets = <String, List<MediaItem>>{};
             for (final item in items) {
@@ -119,6 +120,7 @@ class HomeScreen extends ConsumerWidget {
                 ],
                 if (movies.isNotEmpty) _MediaRow(title: 'Películas', items: movies),
                 if (series.isNotEmpty) _MediaRow(title: 'Series', items: series),
+                if (animes.isNotEmpty) _MediaRow(title: 'Animes', items: animes),
                 for (final entry in genreBuckets.entries.take(6))
                   _MediaRow(title: entry.key, items: entry.value),
               ],

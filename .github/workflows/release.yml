@@ -24,6 +24,16 @@ jobs:
       - name: Install dependencies
         working-directory: app
         run: flutter pub get
+      - name: Configure Android Release Keystore
+        working-directory: app/android
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > maovideo-release.jks
+          cat <<EOF > key.properties
+          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
+          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          storeFile=$(pwd)/maovideo-release.jks
+          EOF
       - name: Build Android APK
         working-directory: app
         run: |

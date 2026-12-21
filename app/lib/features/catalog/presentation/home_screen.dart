@@ -96,7 +96,7 @@ class HomeScreen extends ConsumerWidget {
                               ? 'Ep. ${ep.episodeNumber} · ${ep.title}'
                               : null,
                           onTap: () {
-                            Navigator.of(context).push(
+                            Navigator.of(context, rootNavigator: true).push(
                               MaterialPageRoute<void>(
                                 builder: (_) => VideoPlayerScreen(
                                   target: PlaybackTarget(

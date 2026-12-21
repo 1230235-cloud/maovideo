@@ -1,6 +1,6 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../features/admin/presentation/admin_screen.dart';
 import '../../features/auth/data/auth_repository.dart';
@@ -13,14 +13,25 @@ import '../../features/downloads/presentation/downloads_screen.dart';
 import '../../features/watchlist/presentation/watchlist_screen.dart';
 import 'app_shell.dart';
 
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}
+
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final authUser = ref.watch(authStateProvider).valueOrNull;
-  final profile = ref.watch(currentProfileProvider).valueOrNull;
+  final refreshNotifier = _RouterRefreshNotifier();
+
+  ref.listen(authStateProvider, (_, _) => refreshNotifier.refresh());
+  ref.listen(currentProfileProvider, (_, _) => refreshNotifier.refresh());
+  ref.onDispose(refreshNotifier.dispose);
 
   return GoRouter(
     initialLocation: '/',
+    refreshListenable: refreshNotifier,
     redirect: (context, state) {
       final location = state.matchedLocation;
+      final authUser = ref.read(authStateProvider).valueOrNull ??
+          ref.read(authRepositoryProvider)?.currentUser;
+      final profile = ref.read(currentProfileProvider).valueOrNull;
 
       if (authUser == null) {
         return location == '/auth' ? null : '/auth';

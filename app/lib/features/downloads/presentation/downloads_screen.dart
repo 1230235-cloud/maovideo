@@ -77,9 +77,26 @@ class DownloadsScreen extends ConsumerWidget {
                 final item = downloads[index];
                 final manager = ref.read(downloadManagerProvider.notifier);
 
+                void openOfflinePlayer() {
+                  Navigator.of(context, rootNavigator: true).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => VideoPlayerScreen(
+                        target: PlaybackTarget(
+                          mediaItemId: item.mediaItemId,
+                          episodeId: item.episodeId,
+                          title: item.title,
+                          subtitle: item.subtitle,
+                          localFilePath: item.localPath,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
                 return Card(
                   child: ListTile(
                     contentPadding: const EdgeInsets.all(12),
+                    onTap: item.isCompleted ? openOfflinePlayer : null,
                     leading: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: SizedBox(
@@ -134,21 +151,7 @@ class DownloadsScreen extends ConsumerWidget {
                               Icons.play_arrow,
                               color: AppTheme.accent,
                             ),
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => VideoPlayerScreen(
-                                    target: PlaybackTarget(
-                                      mediaItemId: item.mediaItemId,
-                                      episodeId: item.episodeId,
-                                      title: item.title,
-                                      subtitle: item.subtitle,
-                                      localFilePath: item.localPath,
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
+                            onPressed: openOfflinePlayer,
                           )
                         else if (item.status == 'downloading')
                           IconButton(
